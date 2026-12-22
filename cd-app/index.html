@@ -65,7 +65,7 @@ const c=items.filter(i=>{const old=tab;tab=k;const r=inTab(i);tab=old;return r;}
 return `<button class="tab ${tab===k?'on':''}" onclick="tab='${k}';renderTabs();renderList()">${n} ${c}</button>`}).join('');}
 async function loadItems(){msg.textContent='載入中…';
 const a=await sb.from('items').select('*').is('deleted_at',null).order('created_at',{ascending:false});
-const b=await sb.from('sold_evidence').select('*').order('sold_date',{ascending:false});
+const b=await sb.from('sold_evidence').select('*').order('evidence_date',{ascending:false});
 if(a.error){msg.innerHTML='<span class="err">讀取失敗：'+esc(a.error.message)+'</span>';return;}
 items=a.data||[];evidence=b.data||[];msg.textContent='';
 const sources=[...new Set(items.map(i=>i.found_by_account).filter(Boolean))];
@@ -95,7 +95,7 @@ detailBody.innerHTML=`<h3>${esc(i.display_no)} ${esc(i.artist)}－${esc(i.album)
 ｜規劃售價：${money(i.planned_price,i.planned_price_currency)}｜預估利潤：${money(i.est_profit,i.est_profit_currency)}</p>
 <p>估算完整度：${i.estimate_completeness==='partial_unknown'?'部分未知（未知不等於 0）':'完整'}</p>
 ${i.listing_url?`<p><a href="${esc(i.listing_url)}" target="_blank" rel="noopener">採購網址</a></p>`:'<p class="muted">無採購網址</p>'}
-<h4>成交證據</h4>${ev.length?ev.map(e=>`<p>${esc(e.source||'')} ${esc(e.sold_date||'')}
+<h4>成交證據</h4>${ev.length?ev.map(e=>`<p>${esc(e.source||'')} ${esc(e.evidence_date||'')}
 ${money(e.sold_price,e.sold_price_currency)} 版本相符：${esc(e.version_match||'-')}
 品況相符：${esc(e.condition_match||'-')} 含運費：${e.price_includes_shipping?'是':'否'}<br>
 ${e.evidence_url?`<a href="${esc(e.evidence_url)}" target="_blank" rel="noopener">交易價格驗證網址</a>`:'<span class="err">無連結、待核實</span>'}</p>`).join(''):'<p class="muted">尚無成交證據</p>'}
