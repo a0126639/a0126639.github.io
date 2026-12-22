@@ -1,0 +1,100 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CD App 登入頁（假資料測試版）</title>
+<style>body{font-family:system-ui,sans-serif;margin:0;background:#f6f6f8;color:#111}
+header{background:#111;color:#fff;padding:14px}main{max-width:720px;margin:auto;padding:12px}
+.card{background:#fff;border-radius:14px;padding:14px;margin:10px 0;box-shadow:0 1px 4px #0002}
+button{padding:10px 16px;border-radius:20px;border:1px solid #ccc;background:#fff;font-size:15px}
+button.primary{background:#111;color:#fff}input{padding:9px;border-radius:10px;border:1px solid #ccc;width:100%;box-sizing:border-box;margin:4px 0 10px}
+.muted{color:#666;font-size:13px}.err{color:#b00020}.ok{color:#0a6b2d}pre{white-space:pre-wrap;word-break:break-all}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></head>
+<body><header><b>CD 採購庫存 App</b> 登入頁・假資料測試版</header><main>
+<div class="card" id="configCard"><b>連線設定（只存這台瀏覽器）</b>
+<div class="muted">填專案 URL 與 publishable key，不要填 service_role 金鑰。</div>
+<label>Supabase URL<input id="cfgUrl" placeholder="https://xxxx.supabase.co"></label>
+<label>Publishable key<input id="cfgKey" placeholder="sb_publishable_..."></label>
+<button onclick="saveConfig()">儲存設定</button> <span id="cfgMsg" class="muted"></span></div>
+
+<div class="card" id="loginCard"><b>登入</b>
+<p class="muted">使用白名單 Google 帳號登入。未登入不會顯示資料。</p>
+<button class="primary" onclick="signIn()">使用 Google 登入</button>
+<div id="loginMsg" class="muted"></div></div>
+
+<div class="card" id="userCard" style="display:none"><b>已登入</b>
+<div id="userInfo"></div>
+<p><button onclick="syncTest()">送假資料同步測試</button>
+<button onclick="signOut()">登出</button></p>
+<div id="syncResult"></div></div>
+<p class="muted">真寫入測試尚未通過前，同步結果以畫面顯示的列號／時間或錯誤為準，不假裝成功。</p>
+</main><script>
+let sb=null, role=null;
+const roleZh={viewer:'檢視',reviewer:'審核',admin:'管理'};
+function saveConfig(){
+  localStorage.setItem('cd_supabase_url',document.getElementById('cfgUrl').value.trim());
+  localStorage.setItem('cd_supabase_key',document.getElementById('cfgKey').value.trim());
+  document.getElementById('cfgMsg').textContent='已儲存，重新整理後生效';
+  init();
+}
+function init(){
+  const url=localStorage.getItem('cd_supabase_url')||'https://xgxymnyswlfupbwgwwcp.supabase.co';
+  const key=localStorage.getItem('cd_supabase_key')||'sb_publishable_qArqtTP4-tMqKK-74a8W7g_BhpImfb1';
+  document.getElementById('cfgUrl').value=url;
+  document.getElementById('cfgKey').value=key;
+  if(!url||!key){document.getElementById('loginMsg').textContent='尚未填連線設定';return;}
+  sb=window.supabase.createClient(url,key);
+  sb.auth.onAuthStateChange(()=>refresh());
+  refresh();
+}
+async function signIn(){
+  if(!sb){alert('先填連線設定');return;}
+  const {error}=await sb.auth.signInWithOAuth({provider:'google',
+    options:{redirectTo:location.href.split('#')[0]}});
+  if(error)document.getElementById('loginMsg').textContent='登入錯誤：'+error.message;
+}
+async function signOut(){await sb.auth.signOut();role=null;refresh();}
+async function refresh(){
+  if(!sb)return;
+  const {data:{session}}=await sb.auth.getSession();
+  const loginCard=document.getElementById('loginCard');
+  const userCard=document.getElementById('userCard');
+  if(!session){loginCard.style.display='';userCard.style.display='none';return;}
+  const {data:profile,error}=await sb.from('profiles')
+    .select('email,role,is_active').eq('user_id',session.user.id).maybeSingle();
+  if(error||!profile||!profile.is_active){
+    loginCard.style.display='';userCard.style.display='none';
+    document.getElementById('loginMsg').innerHTML=
+      '<span class="err">不在白名單，請聯絡管理員。已自動登出。</span>';
+    await sb.auth.signOut();return;
+  }
+  role=profile.role;
+  loginCard.style.display='none';userCard.style.display='';
+  document.getElementById('userInfo').textContent=
+    profile.email+'｜角色：'+(roleZh[role]||role);
+}
+async function syncTest(){
+  const box=document.getElementById('syncResult');
+  box.textContent='同步中…';
+  const payload={item_id:'00000000-0000-0000-0000-000000009001',
+    thumbnail_url:'https://xgxymnyswlfupbwgwwcp.supabase.co/storage/v1/object/public/cd-thumbs/test-9001.jpg',
+    values:{'SKU':'STK-9001','商品名稱':'範例商品（假資料）',
+      'eBay 刊登標題':'Example Album Taiwan Press CD',
+      '藝人':'範例藝人','專輯/版本說明':'範例專輯 台壓','壓別':'台壓',
+      '購入價 (NT$)':160,'購入來源':'範例來源','數量':1,
+      '品相/瑕疵':'近全新','是否已上架':'是','刊登價 (USD)':50,
+      '買家付運費 (USD)':8,'是否售出':'否','備註':'假資料同步測試'}};
+  const {data,error}=await sb.functions.invoke('sheet-sync-test',{body:payload});
+  if(error){
+    let detail=error.message;
+    try{detail=JSON.stringify(await error.context.json());}catch(e){}
+    box.innerHTML='<span class="err">同步失敗，未寫入：'+detail+'</span>';return;
+  }
+  if(data&&data.ok){
+    box.innerHTML='<span class="ok">同步成功，寫入列號 '+data.row_number+
+      '，時間 '+data.synced_at+'</span>';
+  }else{
+    box.innerHTML='<span class="err">同步失敗，未寫入：'+
+      JSON.stringify(data)+'</span>';
+  }
+}
+init();
+</script></body></html>
