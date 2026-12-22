@@ -22,6 +22,9 @@ button.primary{background:#111;color:#fff}input{padding:9px;border-radius:10px;b
 
 <div class="card" id="userCard" style="display:none"><b>已登入</b>
 <div id="userInfo"></div>
+<p><label>照片（假資料測試）<input type="file" id="photoFile" accept="image/*"></label></p>
+<div><img id="photoPreview" width="80" height="80" style="object-fit:contain;background:#eee;display:none"></div>
+<p><button onclick="uploadPhoto()">上傳照片</button> <span id="photoMsg" class="muted"></span></p>
 <p><button onclick="syncTest()">送假資料同步測試</button>
 <button onclick="signOut()">登出</button></p>
 <div id="syncResult"></div></div>
@@ -75,7 +78,7 @@ async function syncTest(){
   const box=document.getElementById('syncResult');
   box.textContent='同步中…';
   const payload={item_id:'00000000-0000-0000-0000-000000009001',
-    thumbnail_url:'https://xgxymnyswlfupbwgwwcp.supabase.co/storage/v1/object/public/cd-thumbs/test-9001.jpg',
+    thumbnail_url:window.__thumbUrl||'',
     values:{'SKU':'STK-9001','商品名稱':'範例商品（假資料）',
       'eBay 刊登標題':'Example Album Taiwan Press CD',
       '藝人':'範例藝人','專輯/版本說明':'範例專輯 台壓','壓別':'台壓',
@@ -95,6 +98,45 @@ async function syncTest(){
     box.innerHTML='<span class="err">同步失敗，未寫入：'+
       JSON.stringify(data)+'</span>';
   }
+}
+
+const TEST_ITEM_ID='00000000-0000-0000-0000-000000009001';
+document.getElementById('photoFile').addEventListener('change',e=>{
+  const f=e.target.files[0];if(!f)return;
+  const img=document.getElementById('photoPreview');
+  img.src=URL.createObjectURL(f);img.style.display='';
+});
+function loadImage(file){return new Promise((res,rej)=>{
+  const img=new Image();img.onload=()=>res(img);img.onerror=rej;
+  img.src=URL.createObjectURL(file);});}
+async function makeJpeg(file,maxSide,square){
+  const img=await loadImage(file);
+  const canvas=document.createElement('canvas');
+  if(square){canvas.width=canvas.height=maxSide;}
+  else{const r=Math.min(1,maxSide/Math.max(img.width,img.height));
+    canvas.width=Math.round(img.width*r);canvas.height=Math.round(img.height*r);}
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+  const r=Math.min(canvas.width/img.width,canvas.height/img.height);
+  const w=img.width*r,h=img.height*r;
+  ctx.drawImage(img,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+  return new Promise(res=>canvas.toBlob(res,'image/jpeg',0.85));
+}
+async function uploadPhoto(){
+  const msg=document.getElementById('photoMsg');
+  const f=document.getElementById('photoFile').files[0];
+  if(!f){msg.textContent='先選照片';return;}
+  msg.textContent='上傳中…';
+  const name=TEST_ITEM_ID+'/'+crypto.randomUUID()+'.jpg';
+  const original=await makeJpeg(f,1600,false);
+  const thumb=await makeJpeg(f,240,true);
+  let r=await sb.storage.from('cd-photos').upload(name,original,{contentType:'image/jpeg'});
+  if(r.error){msg.innerHTML='<span class="err">原圖上傳失敗：'+r.error.message+'</span>';return;}
+  r=await sb.storage.from('cd-thumbs').upload(name,thumb,{contentType:'image/jpeg'});
+  if(r.error){msg.innerHTML='<span class="err">縮圖上傳失敗：'+r.error.message+'</span>';return;}
+  const {data}=sb.storage.from('cd-thumbs').getPublicUrl(name);
+  window.__thumbUrl=data.publicUrl;
+  msg.innerHTML='<span class="ok">上傳成功，同步時圖片欄會顯示這張縮圖</span>';
 }
 init();
 </script></body></html>
