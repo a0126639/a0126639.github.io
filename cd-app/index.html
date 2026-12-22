@@ -1,142 +1,140 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CD App 登入頁（假資料測試版）</title>
+<title>CD 採購庫存 App（假資料）</title>
 <style>body{font-family:system-ui,sans-serif;margin:0;background:#f6f6f8;color:#111}
-header{background:#111;color:#fff;padding:14px}main{max-width:720px;margin:auto;padding:12px}
-.card{background:#fff;border-radius:14px;padding:14px;margin:10px 0;box-shadow:0 1px 4px #0002}
-button{padding:10px 16px;border-radius:20px;border:1px solid #ccc;background:#fff;font-size:15px}
-button.primary{background:#111;color:#fff}input{padding:9px;border-radius:10px;border:1px solid #ccc;width:100%;box-sizing:border-box;margin:4px 0 10px}
-.muted{color:#666;font-size:13px}.err{color:#b00020}.ok{color:#0a6b2d}pre{white-space:pre-wrap;word-break:break-all}</style>
+header{background:#111;color:#fff;padding:12px;position:sticky;top:0}
+main{max-width:760px;margin:auto;padding:10px}.card{background:#fff;border-radius:14px;padding:13px;margin:9px 0;box-shadow:0 1px 4px #0002}
+.tabs{display:flex;gap:6px;overflow:auto;padding:8px 0}.tab{white-space:nowrap}
+button{padding:8px 13px;border-radius:18px;border:1px solid #ccc;background:#fff}
+button.on{background:#111;color:#fff}button.primary{background:#111;color:#fff}
+input,select,textarea{padding:9px;border-radius:10px;border:1px solid #ccc;width:100%;box-sizing:border-box;margin:3px 0 9px}
+.muted{color:#666;font-size:13px}.err{color:#b00020}.ok{color:#0a6b2d}.row{display:flex;gap:8px;flex-wrap:wrap}
+dialog{border:0;border-radius:16px;max-width:min(680px,94vw);max-height:88vh;overflow:auto}</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></head>
-<body><header><b>CD 採購庫存 App</b> 登入頁・假資料測試版</header><main>
+<body><header><b>CD 採購庫存 App</b> <span class="muted" style="color:#ccc">假資料測試版</span>
+<div id="who" class="muted" style="color:#ccc"></div></header><main>
 <div class="card" id="configCard"><b>連線設定（只存這台瀏覽器）</b>
-<div class="muted">填專案 URL 與 publishable key，不要填 service_role 金鑰。</div>
-<label>Supabase URL<input id="cfgUrl" placeholder="https://xxxx.supabase.co"></label>
-<label>Publishable key<input id="cfgKey" placeholder="sb_publishable_..."></label>
-<button onclick="saveConfig()">儲存設定</button> <span id="cfgMsg" class="muted"></span></div>
-
-<div class="card" id="loginCard"><b>登入</b>
-<p class="muted">使用白名單 Google 帳號登入。未登入不會顯示資料。</p>
-<button class="primary" onclick="signIn()">使用 Google 登入</button>
-<div id="loginMsg" class="muted"></div></div>
-
-<div class="card" id="userCard" style="display:none"><b>已登入</b>
-<div id="userInfo"></div>
-<p><label>照片（假資料測試）<input type="file" id="photoFile" accept="image/*"></label></p>
-<div><img id="photoPreview" width="80" height="80" style="object-fit:contain;background:#eee;display:none"></div>
-<p><button onclick="uploadPhoto()">上傳照片</button> <span id="photoMsg" class="muted"></span></p>
-<p><button onclick="syncTest()">送假資料同步測試</button>
-<button onclick="signOut()">登出</button></p>
-<div id="syncResult"></div></div>
-<p class="muted">真寫入測試尚未通過前，同步結果以畫面顯示的列號／時間或錯誤為準，不假裝成功。</p>
-</main><script>
-let sb=null, role=null;
+<label>Supabase URL<input id="cfgUrl"></label>
+<label>Publishable key<input id="cfgKey"></label>
+<button onclick="saveConfig()">儲存</button></div>
+<div class="card" id="loginCard"><b>登入</b><p class="muted">白名單 Google 帳號登入，未登入不顯示資料。</p>
+<button class="primary" onclick="signIn()">使用 Google 登入</button><div id="loginMsg"></div></div>
+<section id="app" style="display:none">
+<div class="row"><select id="foundFilter" style="flex:1"><option value="">全部來源者</option></select>
+<button onclick="loadItems()">重新整理</button><button onclick="signOut()">登出</button></div>
+<nav class="tabs" id="tabs"></nav><div id="msg"></div><div id="list"></div></section>
+</main>
+<dialog id="detail"><div id="detailBody"></div><button onclick="detail.close()">關閉</button></dialog>
+<dialog id="listing"><h3>上架表單</h3><div id="listingBody"></div>
+<label>eBay 刊登標題<input id="fTitle"></label>
+<label>刊登價 (USD)<input id="fPrice" type="number" step="0.01"></label>
+<label>買家付運費 (USD)<input id="fShip" type="number" step="0.01"></label>
+<label>備註<input id="fNote"></label>
+<div id="listingMsg"></div><div class="row">
+<button class="primary" onclick="submitListing()">送出上架並同步表格</button>
+<button onclick="listing.close()">取消</button></div></dialog>
+<script>
+let sb=null,profile=null,items=[],evidence=[],tab='pending',listingItem=null;
+const TABS=[['pending','待審核'],['approved','已核准待採購'],['inventory','庫存'],['listed','已上架'],['sold','已售出']];
 const roleZh={viewer:'檢視',reviewer:'審核',admin:'管理'};
-function saveConfig(){
-  localStorage.setItem('cd_supabase_url',document.getElementById('cfgUrl').value.trim());
-  localStorage.setItem('cd_supabase_key',document.getElementById('cfgKey').value.trim());
-  document.getElementById('cfgMsg').textContent='已儲存，重新整理後生效';
-  init();
-}
-function init(){
-  const url=localStorage.getItem('cd_supabase_url')||'https://xgxymnyswlfupbwgwwcp.supabase.co';
-  const key=localStorage.getItem('cd_supabase_key')||'sb_publishable_qArqtTP4-tMqKK-74a8W7g_BhpImfb1';
-  document.getElementById('cfgUrl').value=url;
-  document.getElementById('cfgKey').value=key;
-  if(!url||!key){document.getElementById('loginMsg').textContent='尚未填連線設定';return;}
-  sb=window.supabase.createClient(url,key);
-  sb.auth.onAuthStateChange(()=>refresh());
-  refresh();
-}
-async function signIn(){
-  if(!sb){alert('先填連線設定');return;}
-  const {error}=await sb.auth.signInWithOAuth({provider:'google',
-    options:{redirectTo:location.href.split('#')[0]}});
-  if(error)document.getElementById('loginMsg').textContent='登入錯誤：'+error.message;
-}
-async function signOut(){await sb.auth.signOut();role=null;refresh();}
-async function refresh(){
-  if(!sb)return;
-  const {data:{session}}=await sb.auth.getSession();
-  const loginCard=document.getElementById('loginCard');
-  const userCard=document.getElementById('userCard');
-  if(!session){loginCard.style.display='';userCard.style.display='none';return;}
-  const {data:profile,error}=await sb.from('profiles')
-    .select('email,role,is_active').eq('user_id',session.user.id).maybeSingle();
-  if(error||!profile||!profile.is_active){
-    loginCard.style.display='';userCard.style.display='none';
-    document.getElementById('loginMsg').innerHTML=
-      '<span class="err">不在白名單，請聯絡管理員。已自動登出。</span>';
-    await sb.auth.signOut();return;
-  }
-  role=profile.role;
-  loginCard.style.display='none';userCard.style.display='';
-  document.getElementById('userInfo').textContent=
-    profile.email+'｜角色：'+(roleZh[role]||role);
-}
-async function syncTest(){
-  const box=document.getElementById('syncResult');
-  box.textContent='同步中…';
-  const payload={item_id:'00000000-0000-0000-0000-000000009001',
-    thumbnail_url:window.__thumbUrl||'',
-    values:{'SKU':'STK-9001','商品名稱':'範例商品（假資料）',
-      'eBay 刊登標題':'Example Album Taiwan Press CD',
-      '藝人':'範例藝人','專輯/版本說明':'範例專輯 台壓','壓別':'台壓',
-      '購入價 (NT$)':160,'購入來源':'範例來源','數量':1,
-      '品相/瑕疵':'近全新','是否已上架':'是','刊登價 (USD)':50,
-      '買家付運費 (USD)':8,'是否售出':'否','備註':'假資料同步測試'}};
-  const {data,error}=await sb.functions.invoke('sheet-sync-test',{body:payload});
-  if(error){
-    let detail=error.message;
-    try{detail=JSON.stringify(await error.context.json());}catch(e){}
-    box.innerHTML='<span class="err">同步失敗，未寫入：'+detail+'</span>';return;
-  }
-  if(data&&data.ok){
-    box.innerHTML='<span class="ok">同步成功，寫入列號 '+data.row_number+
-      '，時間 '+data.synced_at+'</span>';
-  }else{
-    box.innerHTML='<span class="err">同步失敗，未寫入：'+
-      JSON.stringify(data)+'</span>';
-  }
-}
-
-const TEST_ITEM_ID='00000000-0000-0000-0000-000000009001';
-document.getElementById('photoFile').addEventListener('change',e=>{
-  const f=e.target.files[0];if(!f)return;
-  const img=document.getElementById('photoPreview');
-  img.src=URL.createObjectURL(f);img.style.display='';
-});
-function loadImage(file){return new Promise((res,rej)=>{
-  const img=new Image();img.onload=()=>res(img);img.onerror=rej;
-  img.src=URL.createObjectURL(file);});}
-async function makeJpeg(file,maxSide,square){
-  const img=await loadImage(file);
-  const canvas=document.createElement('canvas');
-  if(square){canvas.width=canvas.height=maxSide;}
-  else{const r=Math.min(1,maxSide/Math.max(img.width,img.height));
-    canvas.width=Math.round(img.width*r);canvas.height=Math.round(img.height*r);}
-  const ctx=canvas.getContext('2d');
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-  const r=Math.min(canvas.width/img.width,canvas.height/img.height);
-  const w=img.width*r,h=img.height*r;
-  ctx.drawImage(img,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
-  return new Promise(res=>canvas.toBlob(res,'image/jpeg',0.85));
-}
-async function uploadPhoto(){
-  const msg=document.getElementById('photoMsg');
-  const f=document.getElementById('photoFile').files[0];
-  if(!f){msg.textContent='先選照片';return;}
-  msg.textContent='上傳中…';
-  const name=TEST_ITEM_ID+'/'+crypto.randomUUID()+'.jpg';
-  const original=await makeJpeg(f,1600,false);
-  const thumb=await makeJpeg(f,240,true);
-  let r=await sb.storage.from('cd-photos').upload(name,original,{contentType:'image/jpeg'});
-  if(r.error){msg.innerHTML='<span class="err">原圖上傳失敗：'+r.error.message+'</span>';return;}
-  r=await sb.storage.from('cd-thumbs').upload(name,thumb,{contentType:'image/jpeg'});
-  if(r.error){msg.innerHTML='<span class="err">縮圖上傳失敗：'+r.error.message+'</span>';return;}
-  const {data}=sb.storage.from('cd-thumbs').getPublicUrl(name);
-  window.__thumbUrl=data.publicUrl;
-  msg.innerHTML='<span class="ok">上傳成功，同步時圖片欄會顯示這張縮圖</span>';
-}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function saveConfig(){localStorage.setItem('cd_supabase_url',cfgUrl.value.trim());
+localStorage.setItem('cd_supabase_key',cfgKey.value.trim());init();}
+function init(){cfgUrl.value=localStorage.getItem('cd_supabase_url')||'https://xgxymnyswlfupbwgwwcp.supabase.co';
+cfgKey.value=localStorage.getItem('cd_supabase_key')||'sb_publishable_qArqtTP4-tMqKK-74a8W7g_BhpImfb1';
+if(!cfgUrl.value||!cfgKey.value){loginMsg.textContent='尚未填連線設定';return;}
+sb=supabase.createClient(cfgUrl.value,cfgKey.value);
+sb.auth.onAuthStateChange(()=>refresh());refresh();}
+async function signIn(){const{error}=await sb.auth.signInWithOAuth({provider:'google',
+options:{redirectTo:location.href.split('#')[0]}});
+if(error)loginMsg.textContent='登入錯誤：'+error.message;}
+async function signOut(){await sb.auth.signOut();refresh();}
+async function refresh(){if(!sb)return;const{data:{session}}=await sb.auth.getSession();
+if(!session){loginCard.style.display='';app.style.display='none';who.textContent='';return;}
+const{data:p,error}=await sb.from('profiles').select('*').eq('user_id',session.user.id).maybeSingle();
+if(error||!p||!p.is_active){loginMsg.innerHTML='<span class="err">不在白名單，已自動登出</span>';
+await sb.auth.signOut();return;}
+profile=p;loginCard.style.display='none';app.style.display='';
+who.textContent=p.email+'｜'+roleZh[p.role];renderTabs();loadItems();}
+function inTab(i){if(tab==='pending')return i.review_status==='pending'&&
+['candidate','dev_proposal'].includes(i.lifecycle_status);
+if(tab==='approved')return i.lifecycle_status==='approved_pending_purchase';
+return i.lifecycle_status===tab;}
+function renderTabs(){tabs.innerHTML=TABS.map(([k,n])=>{
+const c=items.filter(i=>{const old=tab;tab=k;const r=inTab(i);tab=old;return r;}).length;
+return `<button class="tab ${tab===k?'on':''}" onclick="tab='${k}';renderTabs();renderList()">${n} ${c}</button>`}).join('');}
+async function loadItems(){msg.textContent='載入中…';
+const a=await sb.from('items').select('*').is('deleted_at',null).order('created_at',{ascending:false});
+const b=await sb.from('sold_evidence').select('*').order('sold_date',{ascending:false});
+if(a.error){msg.innerHTML='<span class="err">讀取失敗：'+esc(a.error.message)+'</span>';return;}
+items=a.data||[];evidence=b.data||[];msg.textContent='';
+const sources=[...new Set(items.map(i=>i.found_by_account).filter(Boolean))];
+foundFilter.innerHTML='<option value="">全部來源者</option>'+sources.map(s=>`<option>${esc(s)}</option>`).join('');
+renderTabs();renderList();}
+foundFilter.onchange=renderList;
+function canWrite(){return profile&&['reviewer','admin'].includes(profile.role);}
+function renderList(){const f=foundFilter.value;
+const rows=items.filter(i=>inTab(i)&&(!f||i.found_by_account===f));
+list.innerHTML=rows.length?rows.map(i=>`<div class="card">
+<b>${esc(i.display_no)} ${esc(i.artist)}－${esc(i.album)}</b>
+<div class="muted">${esc(i.version_note||i.pressing_code||'')}｜找到者：${esc(i.found_by_account||'來源者不明')}
+${i.found_at?'｜'+new Date(i.found_at).toLocaleString():''}</div>
+<div class="muted">審核：${esc(i.review_status||'-')}｜狀態：${esc(i.lifecycle_status)}
+${i.review_reason_text?'｜原因：'+esc(i.review_reason_text):''}</div>
+<div class="row"><button onclick="showDetail('${i.id}')">詳情</button>
+${tab==='pending'&&canWrite()?`<button class="primary" onclick="reviewItem('${i.id}',true)">${i.item_type==='DEV'?'採納加入掃貨':'採購'}</button>
+<button onclick="reviewItem('${i.id}',false)">不通過</button>`:''}
+${tab==='inventory'&&canWrite()?`<button class="primary" onclick="openListing('${i.id}')">上架</button>`:''}
+</div></div>`).join(''):'<div class="card muted">這一頁目前沒有資料</div>';}
+function money(v,c){return v==null?'未知':esc(v)+' '+esc(c||'');}
+function showDetail(id){const i=items.find(x=>x.id===id);
+const ev=evidence.filter(e=>e.item_id===id);
+detailBody.innerHTML=`<h3>${esc(i.display_no)} ${esc(i.artist)}－${esc(i.album)}</h3>
+<p>找到者：${esc(i.found_by_account||'來源者不明')}｜信心：${esc(i.confidence||'-')}｜證據強度：${esc(i.evidence_strength||'-')}</p>
+<p>刊登價：${money(i.listing_price,i.listing_price_currency)}｜估算總成本：${money(i.est_total_cost,i.est_total_cost_currency)}
+｜規劃售價：${money(i.planned_price,i.planned_price_currency)}｜預估利潤：${money(i.est_profit,i.est_profit_currency)}</p>
+<p>估算完整度：${i.estimate_completeness==='partial_unknown'?'部分未知（未知不等於 0）':'完整'}</p>
+${i.listing_url?`<p><a href="${esc(i.listing_url)}" target="_blank" rel="noopener">採購網址</a></p>`:'<p class="muted">無採購網址</p>'}
+<h4>成交證據</h4>${ev.length?ev.map(e=>`<p>${esc(e.source||'')} ${esc(e.sold_date||'')}
+${money(e.sold_price,e.sold_price_currency)} 版本相符：${esc(e.version_match||'-')}
+品況相符：${esc(e.condition_match||'-')} 含運費：${e.price_includes_shipping?'是':'否'}<br>
+${e.evidence_url?`<a href="${esc(e.evidence_url)}" target="_blank" rel="noopener">交易價格驗證網址</a>`:'<span class="err">無連結、待核實</span>'}</p>`).join(''):'<p class="muted">尚無成交證據</p>'}
+<p>風險：${esc(i.risk_notes||'-')}<br>下單注意：${esc(i.order_notes||'-')}</p>`;
+detail.showModal();}
+async function reviewItem(id,ok){const i=items.find(x=>x.id===id);let reason='';
+if(!ok){reason=prompt('不通過原因（必填）','');if(!reason){alert('原因必填，未送出');return;}}
+const status=ok?'approved':'rejected';
+const life=i.item_type==='DEV'?'dev_proposal':(ok?'approved_pending_purchase':'expired');
+const patch={review_status:status,review_reason_text:reason||null,
+review_reason_code:ok?null:'other',reviewed_at:new Date().toISOString(),
+reviewed_by_account:profile.email,reviewed_by_type:'person',lifecycle_status:life,
+dev_scan_status:i.item_type==='DEV'?(ok?'scanning':'disabled'):i.dev_scan_status};
+let r=await sb.from('items').update(patch).eq('id',id);
+if(r.error){alert('審核失敗：'+r.error.message);return;}
+r=await sb.from('review_history').insert({item_id:id,old_status:i.review_status,
+new_status:status,reason_code:patch.review_reason_code,reason_text:reason||null,
+reviewed_by_account:profile.email,reviewed_by_type:'person'});
+if(r.error)alert('審核已更新，但歷程寫入失敗：'+r.error.message);
+loadItems();}
+function openListing(id){listingItem=items.find(x=>x.id===id);const i=listingItem;
+listingBody.innerHTML=`<p><b>${esc(i.display_no)}</b> ${esc(i.artist)}－${esc(i.album)}<br>
+<span class="muted">SKU：${esc(i.sku_key||'-')}｜購入價：${money(i.purchase_total_actual,i.purchase_total_actual_currency)}（唯讀）</span></p>`;
+fTitle.value=i.source_listing_title||'';fPrice.value=i.planned_price||'';fShip.value='';fNote.value='';
+listingMsg.textContent='';listing.showModal();}
+async function submitListing(){const i=listingItem;listingMsg.textContent='送出中…';
+const{data,error}=await sb.functions.invoke('sheet-sync-test',{body:{item_id:i.id,thumbnail_url:'',
+values:{'SKU':i.display_no,'商品名稱':i.artist+' '+i.album,'eBay 刊登標題':fTitle.value,
+'藝人':i.artist,'專輯/版本說明':i.album+' '+(i.version_note||''),'壓別':i.pressing_code||'',
+'購入價 (NT$)':i.purchase_total_actual||0,'購入來源':i.purchase_source||'','數量':1,
+'品相/瑕疵':i.defects||i.disc_condition||'','是否已上架':'是',
+'刊登價 (USD)':Number(fPrice.value),'買家付運費 (USD)':Number(fShip.value),
+'是否售出':'否','備註':fNote.value}}});
+if(error||!data?.ok){let d=error?.message||JSON.stringify(data);
+try{d=JSON.stringify(await error.context.json())}catch(e){}
+listingMsg.innerHTML='<span class="err">同步失敗，未上架：'+esc(d)+'</span>';return;}
+const r=await sb.from('items').update({lifecycle_status:'listed'}).eq('id',i.id);
+if(r.error){listingMsg.innerHTML='<span class="err">表格已同步列 '+data.row_number+'，但狀態更新失敗：'+esc(r.error.message)+'</span>';return;}
+listingMsg.innerHTML='<span class="ok">上架完成，同步成功列號 '+data.row_number+'，時間 '+esc(data.synced_at)+'</span>';
+loadItems();}
 init();
 </script></body></html>
