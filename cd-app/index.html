@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CD 採購庫存 App（假資料）</title>
+<title>CD 採購庫存 App</title>
 <style>body{font-family:system-ui,sans-serif;margin:0;background:#f6f6f8;color:#111}
 header{background:#111;color:#fff;padding:12px;position:sticky;top:0}
 main{max-width:760px;margin:auto;padding:10px}.card{background:#fff;border-radius:14px;padding:13px;margin:9px 0;box-shadow:0 1px 4px #0002}
@@ -11,15 +11,12 @@ input,select,textarea{padding:9px;border-radius:10px;border:1px solid #ccc;width
 .muted{color:#666;font-size:13px}.err{color:#b00020}.ok{color:#0a6b2d}.row{display:flex;gap:8px;flex-wrap:wrap}
 dialog{border:0;border-radius:16px;max-width:min(680px,94vw);max-height:88vh;overflow:auto}</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></head>
-<body><header><b>CD 採購庫存 App</b> <span class="muted" style="color:#ccc">假資料測試版</span>
+<body><header><b>CD 採購庫存 App</b>
 <div id="who" class="muted" style="color:#ccc"></div></header><main>
-<div class="card" id="configCard"><b>連線設定（只存這台瀏覽器）</b>
-<label>Supabase URL<input id="cfgUrl"></label>
-<label>Publishable key<input id="cfgKey"></label>
-<button onclick="saveConfig()">儲存</button></div>
 <div class="card" id="loginCard"><b>登入</b><p class="muted">白名單 Google 帳號登入，未登入不顯示資料。</p>
 <button class="primary" onclick="signIn()">使用 Google 登入</button><div id="loginMsg"></div></div>
 <section id="app" style="display:none">
+<input id="searchBox" type="search" placeholder="搜尋編號／藝人／專輯" oninput="renderList()">
 <div class="row"><select id="foundFilter" style="flex:1"><option value="">全部來源者</option></select>
 <button onclick="loadItems()">重新整理</button><button onclick="signOut()">登出</button></div>
 <nav class="tabs" id="tabs"></nav><div id="msg"></div><div id="list"></div></section>
@@ -38,12 +35,9 @@ let sb=null,profile=null,items=[],evidence=[],tab='pending',listingItem=null;
 const TABS=[['pending','待審核'],['approved','已核准待採購'],['inventory','庫存'],['listed','已上架'],['sold','已售出'],['all','全部']];
 const roleZh={viewer:'檢視',reviewer:'審核',admin:'管理'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function saveConfig(){localStorage.setItem('cd_supabase_url',cfgUrl.value.trim());
-localStorage.setItem('cd_supabase_key',cfgKey.value.trim());init();}
-function init(){cfgUrl.value=localStorage.getItem('cd_supabase_url')||'https://xgxymnyswlfupbwgwwcp.supabase.co';
-cfgKey.value=localStorage.getItem('cd_supabase_key')||'sb_publishable_qArqtTP4-tMqKK-74a8W7g_BhpImfb1';
-if(!cfgUrl.value||!cfgKey.value){loginMsg.textContent='尚未填連線設定';return;}
-sb=supabase.createClient(cfgUrl.value,cfgKey.value);
+const SB_URL='https://xgxymnyswlfupbwgwwcp.supabase.co';
+const SB_KEY='sb_publishable_qArqtTP4-tMqKK-74a8W7g_BhpImfb1';
+function init(){sb=supabase.createClient(SB_URL,SB_KEY);
 sb.auth.onAuthStateChange(()=>refresh());refresh();}
 async function signIn(){const{error}=await sb.auth.signInWithOAuth({provider:'google',
 options:{redirectTo:location.href.split('#')[0]}});
@@ -74,7 +68,9 @@ renderTabs();renderList();}
 foundFilter.onchange=renderList;
 function canWrite(){return profile&&['reviewer','admin'].includes(profile.role);}
 function renderList(){const f=foundFilter.value;
-const rows=items.filter(i=>inTab(i)&&(!f||i.found_by_account===f));
+const q=(document.getElementById('searchBox')?.value||'').trim().toLowerCase();
+const rows=items.filter(i=>inTab(i)&&(!f||i.found_by_account===f)&&(!q||
+[i.display_no,i.artist,i.album,i.sku_key].some(v=>String(v||'').toLowerCase().includes(q))));
 list.innerHTML=rows.length?rows.map(i=>`<div class="card">
 <b>${esc(i.display_no)} ${esc(i.artist)}－${esc(i.album)}</b>
 <div class="muted">${esc(i.version_note||i.pressing_code||'')}｜找到者：${esc(i.found_by_account||'來源者不明')}
